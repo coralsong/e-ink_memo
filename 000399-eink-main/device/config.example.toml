@@ -1,0 +1,39 @@
+# /etc/einkd/config.toml: config for the Raspberry Pi. Every key is optional.
+
+[device]
+name_prefix = "Frame"         # Bluetooth name / hotspot SSID become "Frame-7F3A"
+model = "inky-impression-4"
+state_dir = "/var/lib/einkd"
+
+[cloud]
+base_url = "https://canny-marten-581.convex.site"   # Convex HTTP actions (POST /device/checkin)
+website_url = "https://eink-opal.vercel.app"        # links + QR codes on the screen
+checkin_interval_s = 60
+
+[wifi]
+interface = "wlan0"
+ap_interface = "auto"          # auto: wlan1 if a USB adapter is plugged in, else virtual uap0
+hotspot_password = "auto"      # auto (random, shown on screen) | none | fixed password (8+ chars)
+hotspot_channel = 6            # used when not sharing the radio with a client connection
+boot_grace_s = 45              # wait this long for a known network before entering setup
+offline_grace_s = 120          # re-enter setup after losing internet this long
+setup_linger_s = 120           # keep Bluetooth + hotspot up this long after success
+
+[connectivity]
+url = "http://connectivitycheck.gstatic.com/generate_204"
+expect_status = 204
+
+[ble]
+enabled = true
+
+[portal]
+port = 80
+restrict_to_hotspot = true
+
+[display]
+driver = "inky"                # inky | waveshare:<module> | png:/tmp/screen.png | none
+saturation = 0.5
+rotate = 0
+show_idle_screen = false       # once set up, scripts/eink-frame.py owns the panel
+hold_file = "/run/einkd/hold"  # shared with eink-frame.py
+lock_file = "/run/einkd/panel.lock"

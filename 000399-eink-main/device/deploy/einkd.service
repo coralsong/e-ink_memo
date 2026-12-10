@@ -1,0 +1,15 @@
+[Unit]
+Description=E-ink device Wi-Fi provisioning (Bluetooth + setup hotspot)
+After=NetworkManager.service bluetooth.service
+Wants=NetworkManager.service bluetooth.service
+
+[Service]
+Type=simple
+ExecStart=/opt/einkd/venv/bin/python -m einkd run --config /etc/einkd/config.toml
+Restart=always
+RestartSec=3
+# Needs root: writes NetworkManager profiles, binds port 80, drives SPI/GPIO.
+User=root
+
+[Install]
+WantedBy=multi-user.target

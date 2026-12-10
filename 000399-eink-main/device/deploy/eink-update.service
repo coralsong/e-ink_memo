@@ -1,0 +1,10 @@
+[Unit]
+Description=Update the frame software (einkd, eink-frame) from GitHub main
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/eink/repo/device/deploy/update.sh
+TimeoutStartSec=30min
+Nice=10

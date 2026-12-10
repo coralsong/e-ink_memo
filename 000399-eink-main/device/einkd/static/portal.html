@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device setup</title>
+<style>
+  :root { --fg:#111; --muted:#666; --line:#e4e4e4; --accent:#111; --bad:#b42318; --ok:#067647; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 -apple-system, system-ui, sans-serif; color:var(--fg); background:#fafafa; }
+  main { max-width:440px; margin:0 auto; padding:24px 18px 48px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
+  ul.nets { list-style:none; margin:0; padding:0; }
+  ul.nets li button { width:100%; display:flex; justify-content:space-between; align-items:center; gap:8px;
+    padding:12px 4px; border:0; border-bottom:1px solid var(--line); background:none; font:inherit; text-align:left; cursor:pointer; }
+  ul.nets li:last-child button { border-bottom:0; }
+  .meta { color:var(--muted); font-size:13px; white-space:nowrap; }
+  label { display:block; font-size:14px; color:var(--muted); margin:12px 0 4px; }
+  input, select { width:100%; padding:11px 12px; font:inherit; border:1px solid #ccc; border-radius:10px; background:#fff; }
+  button.primary { width:100%; margin-top:16px; padding:12px; font:inherit; font-weight:600; color:#fff; background:var(--accent); border:0; border-radius:10px; cursor:pointer; }
+  button.link { background:none; border:0; color:var(--fg); text-decoration:underline; font:inherit; padding:8px 0; cursor:pointer; }
+  .err { color:var(--bad); }
+  .ok { color:var(--ok); }
+  .spinner { width:22px; height:22px; border:3px solid #ddd; border-top-color:#111; border-radius:50%; animation:spin 0.8s linear infinite; display:inline-block; vertical-align:middle; margin-right:8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  code { background:#f1f1f1; padding:2px 6px; border-radius:6px; }
+  ol { padding-left:20px; } ol li { margin:6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Set up Wi‑Fi</h1>
+  <p class="sub" id="subtitle">Choose the network this device should use.</p>
+  <div id="view"></div>
+</main>
+<script>
+const $view = document.getElementById('view');
+const $title = document.getElementById('title');
+const $sub = document.getElementById('subtitle');
+let status = null, networks = [], selected = null, attemptId = null, view = 'list', formError = '';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bars = (s) => s >= 75 ? '▂▄▆█' : s >= 50 ? '▂▄▆' : s >= 25 ? '▂▄' : '▂';
+const secLabel = { open:'Open', 'wpa-psk':'Password', sae:'Password', 'wpa-eap':'Username + password', owe:'Open', wep:'Unsupported' };
+
+async function rpc(cmd, params = {}) {
+  const res = await fetch('/api/rpc', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: Date.now(), cmd, ...params }) });
+  const msg = await res.json();
+  if (!msg.ok) throw Object.assign(new Error(msg.error.message), { code: msg.error.code });
+  return msg.result;
+}
+
+async function scan(refresh) {
+  view = 'list'; render('<p><span class="spinner"></span>Looking for networks…</p>');
+  try { networks = (await rpc('scan', { refresh })).networks; } catch (e) { formError = e.message; networks = []; }
+  renderList();
+}
+
+function render(html) { $view.innerHTML = html; }
+
+function renderList() {
+  view = 'list';
+  $title.textContent = 'Set up Wi‑Fi'; $sub.textContent = 'Choose the network this device should use.';
+  const err = formError ? `<p class="err">${esc(formError)}</p>` : '';
+  const items = networks.map((n, i) => `<li><button data-i="${i}"><span>${esc(n.ssid)}${n.in_use ? ' <span class="ok">✓</span>' : ''}</span>
+      <span class="meta">${n.security === 'open' || n.security === 'owe' ? '' : '🔒 '}${bars(n.signal)} · ${n.band} GHz</span></button></li>`).join('');
+  render(`${err}<div class="card"><ul class="nets">${items || '<li class="meta">No networks found.</li>'}</ul></div>
+    <button class="link" id="refresh">Scan again</button> · <button class="link" id="other">Other / hidden network…</button>`);
+  $view.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => { selected = { ...networks[+b.dataset.i], hidden:false }; formError=''; renderForm(); });
+  document.getElementById('refresh').onclick = () => scan(true);
+  document.getElementById('other').onclick = () => { selected = { ssid:'', security:'wpa-psk', hidden:true, manual:true }; formError=''; renderForm(); };
+}
+
+function renderForm() {
+  view = 'form';
+  const n = selected;
+  $title.textContent = n.manual ? 'Other network' : n.ssid; $sub.textContent = secLabel[n.security] || '';
+  const needsPw = !['open', 'owe'].includes(n.security);
+  render(`<form class="card" id="f">
+      ${formError ? `<p class="err">${esc(formError)}</p>` : ''}
+      ${n.manual ? `<label>Network name</label><input name="ssid" required maxlength="32" value="${esc(n.ssid)}" autocapitalize="off">
+        <label>Security</label><select name="security">
+          <option value="wpa-psk">WPA/WPA2 password</option><option value="sae">WPA3 password</option>
+          <option value="wpa-eap">Enterprise (username + password)</option><option value="open">None (open)</option></select>` : ''}
+      <div id="idf" ${n.security === 'wpa-eap' ? '' : 'hidden'}><label>Username</label><input name="identity" autocapitalize="off" autocomplete="username"></div>
+      <div id="pwf" ${needsPw ? '' : 'hidden'}><label>Password</label><input name="password" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="show" style="width:auto"> Show password</label></div>
+      ${needsPw ? '' : '<p class="meta">No password needed. If this network has a sign‑in page, we\'ll help you with it next.</p>'}
+      <button class="primary">Connect</button>
+    </form><button class="link" id="back">← Back</button>`);
+  const f = document.getElementById('f');
+  if (n.manual) {
+    f.security.value = n.security;
+    f.security.onchange = () => { n.security = f.security.value; renderForm(); };
+  }
+  const show = document.getElementById('show');
+  if (show) show.onchange = () => { f.password.type = show.checked ? 'text' : 'password'; };
+  document.getElementById('back').onclick = () => { formError=''; renderList(); };
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const params = { ssid: n.manual ? f.ssid.value.trim() : n.ssid, security: n.security, hidden: !!n.hidden };
+    if (!['open', 'owe'].includes(n.security)) params.password = f.password.value;
+    if (n.security === 'wpa-eap') params.identity = f.identity.value.trim();
+    if (n.manual) selected.ssid = params.ssid;
+    try {
+      const r = await rpc('connect', params);
+      attemptId = r.attempt; formError = ''; renderProgress();
+    } catch (err) { formError = err.message; renderForm(); }
+  };
+}
+
+function renderProgress() {
+  view = 'progress';
+  const s = status;
+  if (!s) return render('<p><span class="spinner"></span>Connecting…</p>');
+  const hs = s.hotspot;
+  const mine = s.attempt && s.attempt.id === attemptId;
+  if (s.state === 'setup' && mine && s.attempt.result === 'failed') {
+    formError = s.attempt.error?.message || 'Couldn\'t connect.';
+    return renderForm();
+  }
+  if (s.state === 'setup' && attemptId === -1) { attemptId = null; return scan(false); }
+  if (s.state === 'connecting' || s.state === 'setup' || s.state === 'starting') {
+    $title.textContent = 'Connecting…'; $sub.textContent = selected ? selected.ssid : '';
+    return render(`<div class="card"><p><span class="spinner"></span>Joining <b>${esc(selected?.ssid)}</b>…</p>
+      <p class="meta">Your phone will probably drop off <b>${esc(hs.ssid)}</b> now. That's normal: when the frame shows a drawing, it's done. If it shows the QR code again, scan it and check the password.</p></div>`);
+  }
+  if (s.state === 'portal') {
+    $title.textContent = 'Sign‑in needed';
+    $sub.textContent = s.portal?.detected ? `${s.wifi.ssid} has a sign‑in page.` : `Connected to ${s.wifi.ssid}, but there's no internet yet.`;
+    return render(`<div class="card"><ol>
+        <li>Stay connected to <b>${esc(hs.ssid)}</b>.</li>
+        <li>Open <a href="http://neverssl.com" target="_blank">neverssl.com</a>. The network's sign‑in page will appear.</li>
+        <li>Sign in or accept the terms. This page updates by itself when the device gets internet.</li></ol>
+      <p class="meta"><span class="spinner"></span>Waiting for internet…</p></div>
+      <button class="link" id="other">Use a different network</button>`), bindOther();
+  }
+  if (s.state === 'online') {
+    $title.textContent = 'All set ✓'; $sub.textContent = `Connected to ${s.wifi.ssid || 'Wi‑Fi'}.`;
+    return render(`<div class="card"><p>Your frame is online and will show the newest drawing in a moment.</p>
+      <p class="meta">You can close this page and rejoin your usual Wi‑Fi.</p></div>`);
+  }
+  render('<p><span class="spinner"></span>Working…</p>');
+}
+
+function bindOther() {
+  const b = document.getElementById('other');
+  if (b) b.onclick = () => { formError=''; attemptId = null; scan(false); };
+}
+
+async function poll() {
+  try {
+    status = await (await fetch('/api/status', { cache:'no-store' })).json();
+    if (view === 'progress') renderProgress();
+    else if (view === 'list' && attemptId === null && (status.state === 'portal' || status.state === 'online')) {
+      attemptId = status.attempt?.id ?? -1; renderProgress();  // opened mid-flow (e.g. after rejoining)
+    }
+  } catch (e) { /* phone briefly off the hotspot */ }
+  setTimeout(poll, 1500);
+}
+
+scan(false);
+poll();
+</script>
+</body>
+</html>

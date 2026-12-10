@@ -1,0 +1,34 @@
+# Local development: simulated Wi-Fi, PNG "screen", no Bluetooth, portal on :8080.
+#   python -m einkd run -c config.dev.toml
+# Pairs with a local Convex backend (cd web && npx convex dev) and the website
+# dev server (npm run dev), whose "Use simulator" button talks to this over HTTP.
+
+[device]
+state_dir = ".dev-state"
+
+[cloud]
+base_url = "http://127.0.0.1:3211"
+website_url = "http://localhost:5173"
+checkin_interval_s = 10
+
+[wifi]
+backend = "fake"
+boot_grace_s = 3
+offline_grace_s = 20
+setup_linger_s = 30
+fake_portal_login_s = 25
+
+[ble]
+enabled = false
+
+[portal]
+host = "127.0.0.1"
+port = 8080
+restrict_to_hotspot = false
+cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+[display]
+driver = "png:.dev-state/screen.png"
+show_idle_screen = true
+hold_file = ""
+lock_file = ""
